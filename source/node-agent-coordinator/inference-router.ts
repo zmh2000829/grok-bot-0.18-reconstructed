@@ -53,12 +53,15 @@ export function createCoordinatorInferenceRouter(options: {
   readonly dataDir: string;
   readonly postEvent: (family: string, payload: unknown) => void;
   readonly dispatchRemote: (method: string, args: unknown) => Promise<unknown>;
+  readonly runProviderText?: typeof runRoutedProviderText;
   readonly now?: () => number;
 }) {
   const settings = new SandSettingsStore(join(options.dataDir, "settings.json"));
   const storePath = join(options.dataDir, "inference-router-transcript.json");
   const now = options.now ?? Date.now;
   const queues = new Map<string, Promise<unknown>>();
+  const runProviderText = options.runProviderText ?? runRoutedProviderText;
+  let runtimeSecrets: Record<string, string> = {};
 
   const load = async (): Promise<Store> => {
     try { return parseInferenceRouterTranscriptStore(JSON.parse(await readFile(storePath, "utf8"))); }
@@ -166,7 +169,9 @@ export function createCoordinatorInferenceRouter(options: {
     const directTools = bridge == null ? await options.dispatchRemote("listRoutedMcpTools", {}) : undefined;
     const tools = Array.isArray(directTools) ? directTools as Record<string, any>[] : undefined;
     const onTextDelta = (_delta: string, accumulated: string) => emitAssistant(accumulated, true);
-    try { content = await runRoutedProviderText(provider, messages, bridge == null ? {
+    const apiKey = runtimeSecrets.OPENROUTER_API_KEY;
+    try { content = await runProviderText(provider, messages, bridge == null ? {
+      ...(apiKey === undefined ? {} : { apiKey }),
       ...(tools === undefined ? {} : { tools }),
       executeTool: async (definition, toolArgs, toolCallId) => await options.dispatchRemote("executeRoutedMcpTool", {
         providerIdentifier: definition.providerIdentifier,
@@ -177,7 +182,7 @@ export function createCoordinatorInferenceRouter(options: {
         agentId,
       }),
       onTextDelta,
-    } : { mcpServerUrl: bridge.url, onTextDelta }); }
+    } : { mcpServerUrl: bridge.url, onTextDelta, ...(apiKey === undefined ? {} : { apiKey }) }); }
     finally { endActivity(); await bridge?.close(); }
     await append(agentId, [{ provider, role: "assistant", content, id: assistantId, timestampMs: assistantTimestampMs }]);
     emitAssistant(content, false);
@@ -185,6 +190,7 @@ export function createCoordinatorInferenceRouter(options: {
   };
 
   return {
+    setSecrets(secrets: Record<string, string>): void { runtimeSecrets = { ...secrets }; },
     provider(): SandInferenceProvider { return settings.getInferenceProvider(); },
     async dispatch(method: string, args: unknown): Promise<{ handled: boolean; value?: unknown }> {
       const provider = settings.getInferenceProvider();

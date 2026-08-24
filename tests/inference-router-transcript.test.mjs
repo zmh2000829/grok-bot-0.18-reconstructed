@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
@@ -70,6 +70,42 @@ test("routed transcript rejects malformed rich text carriers", async () => {
     });
     assert.deepEqual(store.agents.agent, []);
   } finally {
+    await loaded.dispose();
+  }
+});
+
+test("coordinator keeps synced OpenRouter credentials in memory for routed turns", async () => {
+  const loaded = await loadModule();
+  const dataDir = await mkdtemp(path.join(os.tmpdir(), "grok-inference-router-secrets-"));
+  try {
+    await writeFile(path.join(dataDir, "settings.json"), JSON.stringify({ version: 1, inferenceProvider: "openrouter" }));
+    let resolveInvocation;
+    const invocation = new Promise(resolve => { resolveInvocation = resolve; });
+    let resolveCompleted;
+    const completed = new Promise(resolve => { resolveCompleted = resolve; });
+    const router = loaded.module.createCoordinatorInferenceRouter({
+      dataDir,
+      postEvent(family, payload) {
+        if (family === "transcript" && payload?.entry?.message?.content === "ok" && payload.entry.streaming === false) resolveCompleted();
+      },
+      async dispatchRemote(method) {
+        if (method === "getAgentTranscriptTail") return { entries: [] };
+        if (method === "listAgents" || method === "listRoutedMcpTools") return [];
+        return {};
+      },
+      async runProviderText(_provider, _messages, options) {
+        resolveInvocation(options);
+        return "ok";
+      },
+      now: () => 123,
+    });
+    router.setSecrets({ OPENROUTER_API_KEY: "memory-only-key" });
+    await router.dispatch("sendPrompt", { agentId: "agent", prompt: "hello", clientNonce: "nonce" });
+    const options = await invocation;
+    assert.equal(options.apiKey, "memory-only-key");
+    await completed;
+  } finally {
+    await rm(dataDir, { recursive: true, force: true });
     await loaded.dispose();
   }
 });

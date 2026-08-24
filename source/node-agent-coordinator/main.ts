@@ -241,6 +241,12 @@ export async function composeCoordinator(dependencies: ComposeCoordinatorDepende
     { post: (frame) => carrier.mainData.post(frame), close: () => carrier.mainData.close() },
     { dispatchRequest: (method, args, signal) => {
       if (method === "setGatewayPaused" && typeof args === "object" && args != null) applyPause((args as Record<string, unknown>).paused === true);
+      if (method === "setBoxSecrets" && typeof args === "object" && args != null) {
+        const raw = (args as Record<string, unknown>).secrets;
+        if (typeof raw === "object" && raw != null && !Array.isArray(raw)) {
+          inferenceRouter.setSecrets(Object.fromEntries(Object.entries(raw).filter((entry): entry is [string, string] => typeof entry[1] === "string")));
+        }
+      }
       return mainDispatch(method, args, signal);
     } }
   );
