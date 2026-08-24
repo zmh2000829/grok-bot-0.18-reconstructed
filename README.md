@@ -13,10 +13,11 @@ application.
 
 It also adds a few practical experiments:
 
-- an inference router for Cursor, Claude Code, Codex, and OpenRouter;
+- an inference router for Cursor, Claude Code, Codex, OpenRouter, and OpenAI-compatible APIs;
 - Grok Bot plugin/MCP tools across the routed providers;
 - local usage tracking for routed inference;
-- an optional local Docker sandbox in place of the remote box; and
+- an optional local Docker sandbox in place of the remote box;
+- an OpenAI-compatible loopback API for persistent full Grok Bot Agents; and
 - a reconstructed settings surface integrated into the polished shipped UI.
 
 This is a hacking and research project, not Anysphere's original monorepo and
@@ -87,12 +88,18 @@ Open **Settings → Router** to choose the backend used for new turns:
 | Cursor | Existing Grok Bot/Cursor session | Native Grok Bot tools and plugins |
 | Claude Code | Existing Claude Code login | Routed Grok Bot MCP tools |
 | Codex | Existing local ChatGPT/Codex login | Direct Responses transport with Grok Bot tools |
-| OpenRouter | API key saved through the desktop secrets bridge | Grok Bot tool-execution loop |
+| OpenRouter / compatible API | Configurable Base URL, model ID, and API key saved through the desktop secrets bridge | Grok Bot tool-execution loop |
 
 Cursor is the default. Claude Code and Codex do not require separate API keys
 when their local clients are already authenticated. The application preserves
 streaming responses, thinking state, reactions, rich plugin mentions, and MCP
 tool execution across routed conversations.
+
+For an OpenAI-compatible endpoint, select **OpenRouter / Compatible API** and
+enter its `/v1` Base URL, exact model ID, and API key. Base URL and model are
+stored in normal settings; the API key uses the operating system secure-storage
+bridge and is never returned to the renderer after saving. Router configuration
+is re-synchronized whenever the local Host transport reconnects.
 
 **Usage & Billing** shows the locally recorded request and token totals for
 providers that return usage data. These figures are activity records, not an
@@ -114,6 +121,14 @@ The container:
 
 Docker Desktop, or another compatible local Docker daemon, must be running.
 Remote mode remains the default.
+
+### Local Agent API
+
+When the local Docker VM is enabled, the authenticated loopback gateway exposes
+OpenAI-compatible Responses and Chat Completions routes backed by persistent
+Grok Bot Agents. These requests retain durable transcripts, tools, plugins,
+computer use, memory, and the Docker workspace. See
+[docs/grok-agent-api.md](docs/grok-agent-api.md) for routes and examples.
 
 ## Requirements
 

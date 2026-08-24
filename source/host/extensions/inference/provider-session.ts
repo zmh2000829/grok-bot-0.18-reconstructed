@@ -48,6 +48,16 @@ function openRouterCredential(): string {
   return value;
 }
 
+function openRouterBaseUrl(): string {
+  const configured = process.env.SAND_INFERENCE_BASE_URL?.trim();
+  if (configured != null && configured.length > 0) return configured.replace(/\/$/, "");
+  return new SandSettingsStore(join(getSandRootDir(), "settings.json")).getInferenceBaseUrl();
+}
+
+function openRouterModel(): string {
+  return process.env.SAND_OPENROUTER_MODEL?.trim() || new SandSettingsStore(join(getSandRootDir(), "settings.json")).getInferenceModel();
+}
+
 function providerPrompt(messages: readonly ProviderMessage[]): string {
   const rendered = messages.map(message => {
     const content = typeof message.content === "string" ? message.content : JSON.stringify(message.content);
@@ -164,6 +174,38 @@ function codexTools(definitions: readonly Loose[] | undefined): CodexDirectTool[
   return tools.length === 0 ? undefined : tools;
 }
 
+function jsonText(value: unknown): string {
+  if (typeof value === "string") return value;
+  try { return JSON.stringify(value) ?? "null"; } catch { return String(value); }
+}
+
+function codexInput(messages: readonly ProviderMessage[]): Loose[] {
+  return messages.flatMap((message): Loose[] => {
+    const content = message.content;
+    if (message.role === "assistant" && Array.isArray(content)) {
+      const calls = content.flatMap((part): Loose[] => {
+        const value = typeof part === "object" && part != null ? part as Loose : null;
+        return value?.type === "tool-call" && typeof value.toolCallId === "string" && typeof value.toolName === "string"
+          ? [{ type: "function_call", call_id: value.toolCallId, name: value.toolName, arguments: jsonText(value.args ?? {}) }]
+          : [];
+      });
+      const text = content.flatMap((part): string[] => {
+        const value = typeof part === "object" && part != null ? part as Loose : null;
+        return value?.type === "text" && typeof value.text === "string" ? [value.text] : [];
+      }).join("\n");
+      return [...(text.length === 0 ? [] : [{ role: "assistant", content: text }]), ...calls];
+    }
+    if (message.role === "tool" && Array.isArray(content)) {
+      return content.flatMap((part): Loose[] => {
+        const value = typeof part === "object" && part != null ? part as Loose : null;
+        if (value?.type !== "tool-result" || typeof value.toolCallId !== "string") return [];
+        return [{ type: "function_call_output", call_id: value.toolCallId, output: jsonText(value.result ?? value.experimental_content ?? null) }];
+      });
+    }
+    return [{ role: message.role === "assistant" ? "assistant" : "user", content: typeof content === "string" ? content : jsonText(content) }];
+  });
+}
+
 function codexExecutor(messages: readonly ProviderMessage[], invocationId: string, definitions?: readonly Loose[], executeTool?: RoutedToolExecutor, onUsage?: (usage: UsageRecord) => void) {
   const credentials = codexCredentials();
   const usage = deferred<{ promptTokens: number; completionTokens: number; totalTokens: number }>();
@@ -181,12 +223,13 @@ function codexExecutor(messages: readonly ProviderMessage[], invocationId: strin
         model,
         ...(configuredCodexReasoningEffort() == null ? {} : { reasoningEffort: configuredCodexReasoningEffort()! }),
         instructions: GROK_ROUTER_SYSTEM_PROMPT,
-        input: messages.map(message => ({ role: message.role === "assistant" ? "assistant" : "user", content: typeof message.content === "string" ? message.content : JSON.stringify(message.content) })),
+        input: codexInput(messages),
         ...(tools == null ? {} : { tools }),
         ...(executeTool == null ? {} : { executeTool: async (selected, args, toolCallId) => await executeTool(selected.source, args, toolCallId) }),
         maxSteps: tools == null ? 1 : 8,
       })) {
         if (event.type === "text-delta") { text += event.delta; yield { type: "text-delta" as const, textDelta: event.delta }; continue; }
+        if (event.type === "tool-call") { yield { type: "tool-call" as const, toolCallId: event.toolCallId, toolName: event.toolName, args: event.args }; continue; }
         const basic = { promptTokens: event.usage.inputTokens, completionTokens: event.usage.outputTokens, totalTokens: event.usage.inputTokens + event.usage.outputTokens };
         const extended = { ...event.usage, maxTokens: 0 };
         onUsage?.(event.usage);
@@ -245,8 +288,8 @@ function toToolSet(definitions: readonly Loose[] | undefined, executeTool?: Rout
 }
 
 function openRouterExecutor(messages: readonly ProviderMessage[], invocationId: string, definitions?: readonly Loose[], executeTool?: RoutedToolExecutor, onUsage?: (usage: UsageRecord) => void) {
-  const id = process.env.SAND_OPENROUTER_MODEL?.trim() || "openai/gpt-5.2";
-  const model: LanguageModelV1 = createOpenAI({ apiKey: openRouterCredential(), baseURL: "https://openrouter.ai/api/v1", compatibility: "compatible", name: "openrouter", headers: { "HTTP-Referer": "https://github.com/grok-bot-reconstructed", "X-Title": "Grok Bot Reconstructed" } }).chat(id as any);
+  const id = openRouterModel();
+  const model: LanguageModelV1 = createOpenAI({ apiKey: openRouterCredential(), baseURL: openRouterBaseUrl(), compatibility: "compatible", name: "openrouter", headers: { "HTTP-Referer": "https://github.com/grok-bot-reconstructed", "X-Title": "Grok Bot Reconstructed" } }).chat(id as any);
   const tools = toToolSet(definitions, executeTool);
   const result = streamText({ model, system: GROK_ROUTER_SYSTEM_PROMPT, messages: messages as CoreMessage[], ...(tools === undefined ? {} : { tools }), toolCallStreaming: true, maxSteps: tools === undefined ? 1 : 8 });
   const extendedUsage = result.usage.then(value => ({ inputTokens: value.promptTokens, outputTokens: value.completionTokens, cacheReadTokens: 0, cacheWriteTokens: 0, maxTokens: 0 }));
@@ -264,7 +307,7 @@ class ProviderPromptExecutor extends BasePromptExecutor<ProviderMessage> {
 }
 
 export function createProviderPromptSession(provider: RoutedProvider): { getModelId(): string; getExecutor(state?: unknown): PromptExecutor } {
-  const modelId = provider === "codex" ? configuredCodexModel() : provider === "claude-code" ? "claude-code" : process.env.SAND_OPENROUTER_MODEL?.trim() || "openai/gpt-5.2";
+  const modelId = provider === "codex" ? configuredCodexModel() : provider === "claude-code" ? "claude-code" : openRouterModel();
   return { getModelId: () => modelId, getExecutor: state => new ProviderPromptExecutor(provider, Array.isArray(state) ? state as ProviderMessage[] : undefined, usage => recordRoutedUsage(provider, usage)) };
 }
 

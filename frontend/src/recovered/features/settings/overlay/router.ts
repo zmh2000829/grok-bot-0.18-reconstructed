@@ -11,6 +11,8 @@ export interface RouterProvider {
 }
 
 export const DEFAULT_ROUTER_PROVIDER: RouterProviderId = "cursor";
+export const DEFAULT_ROUTER_BASE_URL = "https://openrouter.ai/api/v1";
+export const DEFAULT_ROUTER_MODEL = "openai/gpt-5.2";
 export const ROUTER_PROVIDER_PERSISTENCE_KEY = "settings.router-provider.v1";
 
 export const ROUTER_PROVIDERS: readonly RouterProvider[] = [
@@ -37,8 +39,8 @@ export const ROUTER_PROVIDERS: readonly RouterProvider[] = [
   },
   {
     id: "openrouter",
-    label: "OpenRouter",
-    description: "Use models and billing from your OpenRouter account.",
+    label: "OpenRouter / Compatible API",
+    description: "Use OpenRouter or another OpenAI-compatible endpoint.",
     usageDescription: "OpenRouter usage and spend are managed in your OpenRouter account and are not exposed as an in-app meter.",
     usageSource: "external"
   }
@@ -52,6 +54,13 @@ export function isRouterProviderId(value: unknown): value is RouterProviderId {
 
 export function routerProviderById(id: RouterProviderId): RouterProvider {
   return ROUTER_PROVIDERS.find((provider) => provider.id === id) ?? ROUTER_PROVIDERS[0]!;
+}
+
+export function normalizeRouterBaseUrl(value: string): string {
+  const trimmed = value.trim();
+  const url = new URL(trimmed.length === 0 ? DEFAULT_ROUTER_BASE_URL : trimmed);
+  if ((url.protocol !== "http:" && url.protocol !== "https:") || url.username.length > 0 || url.password.length > 0 || url.search.length > 0 || url.hash.length > 0) throw new Error("Base URL must be an HTTP(S) URL without credentials, query, or fragment.");
+  return url.toString().replace(/\/$/, "");
 }
 
 export function parseRouterProviderPreference(raw: string | null): RouterProviderId {

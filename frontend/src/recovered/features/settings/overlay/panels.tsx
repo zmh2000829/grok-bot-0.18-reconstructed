@@ -12,7 +12,7 @@ import type { SandIconPlatform } from "../../../ui/sand-icon-registry";
 import { SandSelect } from "../../../ui/sand-floating-primitives";
 import { SandSwitch } from "../../../ui/sand-form-primitives";
 import { OverlayDialog } from "../../../ui/overlay-primitives";
-import { ROUTER_PROVIDERS, routerProviderById, type RouterProviderId } from "./router";
+import { DEFAULT_ROUTER_BASE_URL, DEFAULT_ROUTER_MODEL, normalizeRouterBaseUrl, ROUTER_PROVIDERS, routerProviderById, type RouterProviderId } from "./router";
 
 export type AccountState =
   | { kind: "logged-out"; errorMessage?: string }
@@ -460,12 +460,34 @@ export function UsageSettingsPanel({ meters = [], state, onRetry, onUpgrade, onC
 
 export interface RouterSettingsPanelProps {
   provider: RouterProviderId;
+  baseUrl: string;
+  model: string;
+  apiKeyConfigured: boolean;
   pending?: boolean;
   onChange(provider: RouterProviderId): void | Promise<unknown>;
+  onSaveApiConfig(config: { baseUrl: string; model: string; apiKey?: string }): void | Promise<unknown>;
+  onRemoveApiKey(): void | Promise<unknown>;
 }
 
-export function RouterSettingsPanel({ provider, pending = false, onChange }: RouterSettingsPanelProps) {
+export function RouterSettingsPanel({ provider, baseUrl, model, apiKeyConfigured, pending = false, onChange, onSaveApiConfig, onRemoveApiKey }: RouterSettingsPanelProps) {
   const selectedProvider = routerProviderById(provider);
+  const [baseUrlInput, setBaseUrlInput] = useState(baseUrl || DEFAULT_ROUTER_BASE_URL);
+  const [apiKeyInput, setApiKeyInput] = useState("");
+  const [modelInput, setModelInput] = useState(model || DEFAULT_ROUTER_MODEL);
+  const [configPending, setConfigPending] = useState(false);
+  const [configError, setConfigError] = useState<string | null>(null);
+  useEffect(() => setBaseUrlInput(baseUrl || DEFAULT_ROUTER_BASE_URL), [baseUrl]);
+  useEffect(() => setModelInput(model || DEFAULT_ROUTER_MODEL), [model]);
+  const saveApiConfig = async () => {
+    setConfigPending(true); setConfigError(null);
+    try {
+      const normalized = normalizeRouterBaseUrl(baseUrlInput);
+      if (modelInput.trim().length === 0) throw new Error("Model is required.");
+      await onSaveApiConfig({ baseUrl: normalized, model: modelInput.trim(), ...(apiKeyInput.trim().length === 0 ? {} : { apiKey: apiKeyInput.trim() }) });
+      setBaseUrlInput(normalized); setApiKeyInput("");
+    } catch (reason) { setConfigError(reason instanceof Error ? reason.message : String(reason)); }
+    finally { setConfigPending(false); }
+  };
   return (
     <div className="sand-router-section">
       <SettingsGroup title="Provider">
@@ -486,6 +508,27 @@ export function RouterSettingsPanel({ provider, pending = false, onChange }: Rou
           />
         </label>
       </SettingsGroup>
+      {provider === "openrouter" ? (
+        <SettingsGroup title="API configuration">
+          <label className="sand-settings-row">
+            <span className="sand-settings-copy"><strong>Base URL</strong><small>OpenRouter or an OpenAI-compatible /v1 endpoint.</small></span>
+            <input aria-label="Base URL" disabled={configPending} onChange={(event) => setBaseUrlInput(event.currentTarget.value)} placeholder={DEFAULT_ROUTER_BASE_URL} type="url" value={baseUrlInput} />
+          </label>
+          <label className="sand-settings-row">
+            <span className="sand-settings-copy"><strong>Model</strong><small>Exact model ID exposed by the endpoint.</small></span>
+            <input aria-label="Model" disabled={configPending} onChange={(event) => setModelInput(event.currentTarget.value)} placeholder={DEFAULT_ROUTER_MODEL} type="text" value={modelInput} />
+          </label>
+          <label className="sand-settings-row">
+            <span className="sand-settings-copy"><strong>API Key</strong><small>{apiKeyConfigured ? "Configured securely. Enter a new key to replace it." : "Stored in Grok Bot's encrypted secrets store."}</small></span>
+            <input aria-label="API Key" disabled={configPending} onChange={(event) => setApiKeyInput(event.currentTarget.value)} placeholder={apiKeyConfigured ? "Configured — enter a new key to replace" : "Paste API key"} type="password" value={apiKeyInput} />
+          </label>
+          <div style={{ display: "flex", justifyContent: "flex-end", gap: 8 }}>
+            {apiKeyConfigured ? <SandButton disabled={configPending} onClick={() => void onRemoveApiKey()} size="sm" variant="secondary">Remove key</SandButton> : null}
+            <SandButton disabled={configPending || baseUrlInput.trim().length === 0} onClick={() => void saveApiConfig()} size="sm" variant="secondary">{configPending ? "Saving…" : "Save configuration"}</SandButton>
+          </div>
+          {configError ? <p role="alert">{configError}</p> : null}
+        </SettingsGroup>
+      ) : null}
       <SettingsGroup title="Usage">
         <div className="sand-provider-usage-card">
           <strong>{selectedProvider.label}</strong>

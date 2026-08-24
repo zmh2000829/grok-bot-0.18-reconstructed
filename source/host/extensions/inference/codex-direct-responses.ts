@@ -16,6 +16,7 @@ export type CodexDirectTool = {
 
 export type CodexDirectEvent =
   | { readonly type: "text-delta"; readonly delta: string }
+  | { readonly type: "tool-call"; readonly toolCallId: string; readonly toolName: string; readonly args: unknown }
   | { readonly type: "done"; readonly text: string; readonly responseId: string; readonly usage: CodexDirectUsage };
 
 export type CodexDirectOptions = {
@@ -159,7 +160,16 @@ export async function* streamCodexDirectResponses(options: CodexDirectOptions): 
       yield { type: "done", text, responseId, usage };
       return;
     }
-    if (options.executeTool == null) throw new Error("Codex requested a tool but Grok Bot did not provide an executor.");
+    if (options.executeTool == null) {
+      for (const call of calls) {
+        let args: unknown = {};
+        try { args = typeof call.arguments === "string" && call.arguments.length > 0 ? JSON.parse(call.arguments) : {}; }
+        catch { args = typeof call.arguments === "string" ? call.arguments : {}; }
+        yield { type: "tool-call", toolCallId: call.call_id, toolName: call.name, args };
+      }
+      yield { type: "done", text, responseId, usage };
+      return;
+    }
 
     const results: Loose[] = [];
     for (const call of calls) {

@@ -43,3 +43,13 @@ test("settings registry exposes Router with the native settings icon contract", 
   const source = await readFile(path.join(repoRoot, "frontend/src/recovered/features/settings/overlay/view.tsx"), "utf8");
   assert.match(source, /\{ id: "router", label: "Router", icon: "git-branch" \}/);
 });
+
+test("Router Base URL accepts safe HTTP(S) endpoints and normalizes trailing slash", async () => {
+  const router = await loadRouterModule();
+  assert.equal(router.normalizeRouterBaseUrl("https://openrouter.ai/api/v1/"), "https://openrouter.ai/api/v1");
+  assert.equal(router.normalizeRouterBaseUrl("  http://127.0.0.1:11434/v1/  "), "http://127.0.0.1:11434/v1");
+  assert.equal(router.DEFAULT_ROUTER_MODEL, "openai/gpt-5.2");
+  assert.throws(() => router.normalizeRouterBaseUrl("file:///tmp/model"), /HTTP\(S\)/);
+  assert.throws(() => router.normalizeRouterBaseUrl("https://user:secret@example.com/v1"), /HTTP\(S\)/);
+  assert.throws(() => router.normalizeRouterBaseUrl("https://example.com/v1?token=secret"), /HTTP\(S\)/);
+});

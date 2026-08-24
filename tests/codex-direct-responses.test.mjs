@@ -86,6 +86,26 @@ test("direct Codex Responses transport executes Grok Bot tools and continues wit
   assert.deepEqual(events.at(-1), { type: "done", text: "Subject", responseId: "resp-final", usage: { inputTokens: 28, outputTokens: 6, cacheReadTokens: 6, cacheWriteTokens: 0 } });
 });
 
+test("direct Codex Responses transport yields native tool calls to the full Grok Bot agent loop", async () => {
+  const { streamCodexDirectResponses } = await loadModule();
+  const events = [];
+  for await (const event of streamCodexDirectResponses({
+    fetch: async () => sse([
+      { type: "response.output_item.done", item: { type: "function_call", call_id: "shell-1", name: "Shell", arguments: "{\"command\":\"pwd\"}" } },
+      { type: "response.completed", response: { id: "resp-native", output: [], usage: { input_tokens: 7, output_tokens: 2 } } },
+    ]),
+    endpoint: "https://example.invalid/responses",
+    model: "gpt-test",
+    instructions: "Use tools",
+    input: [{ role: "user", content: "where am I" }],
+    tools: [{ name: "Shell", parameters: { type: "object" }, source: { name: "Shell" } }],
+  })) events.push(event);
+  assert.deepEqual(events, [
+    { type: "tool-call", toolCallId: "shell-1", toolName: "Shell", args: { command: "pwd" } },
+    { type: "done", text: "", responseId: "resp-native", usage: { inputTokens: 7, outputTokens: 2, cacheReadTokens: 0, cacheWriteTokens: 0 } },
+  ]);
+});
+
 test("direct Codex Responses transport fails closed on a truncated stream", async () => {
   const { streamCodexDirectResponses } = await loadModule();
   await assert.rejects(async () => {

@@ -39,6 +39,9 @@ export interface ProductionCoordinatorAuxiliaryPorts {
     | "getLocalToolPermission"
     | "getWebauthnProxyEnabled"
     | "getFeatureFlagOverrides"
+    | "getInferenceProvider"
+    | "getInferenceBaseUrl"
+    | "getInferenceModel"
     | "pushBoxSecrets"
     | "onHostSettingsTransportConnected"
     | "onHostSettingsTransportDown"
@@ -126,6 +129,9 @@ export function createProductionCoordinatorAuxiliaryPorts(
       getLocalToolPermission: () => settings.getLocalToolPermission(),
       getWebauthnProxyEnabled: () => settings.getWebauthnProxyEnabled(),
       getFeatureFlagOverrides: () => context.requireExperiments().getFeatureFlagOverridesRecord(),
+      getInferenceProvider: () => settings.getInferenceProvider(),
+      getInferenceBaseUrl: () => settings.getInferenceBaseUrl(),
+      getInferenceModel: () => settings.getInferenceModel(),
       pushBoxSecrets: () => context.secretsStores.pushBoxSecrets.push("resync"),
       onHostSettingsTransportConnected: () => context.hostSettingsFields.onTransportConnected(),
       onHostSettingsTransportDown: () => context.hostSettingsFields.setBoxStreamLive(false),

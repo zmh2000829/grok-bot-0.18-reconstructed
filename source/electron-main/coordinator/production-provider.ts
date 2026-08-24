@@ -168,6 +168,9 @@ export interface ProductionCoordinatorPorts<Status extends ProductionCoordinator
     getLocalToolPermission(): unknown;
     getWebauthnProxyEnabled(): unknown;
     getFeatureFlagOverrides(): unknown;
+    getInferenceProvider(): unknown;
+    getInferenceBaseUrl(): unknown;
+    getInferenceModel(): unknown;
     pushBoxSecrets(): Promise<unknown>;
     onHostSettingsTransportConnected(): void;
     onHostSettingsTransportDown(): void;

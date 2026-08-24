@@ -364,6 +364,8 @@ export interface AgentDesktopBridge {
   getComputerUseModel(): Promise<AgentModelSelection | null>;
   setComputerUseModel(model: AgentModelSelection | null): Promise<AgentModelSelection | null>;
   getAvailableModels(): Promise<unknown>;
+  getInferenceRouter(): Promise<{ provider: "cursor" | "claude-code" | "codex" | "openrouter"; baseUrl: string; model: string; usage: unknown; local: unknown }>;
+  setInferenceRouter(config: { provider: "cursor" | "claude-code" | "codex" | "openrouter"; baseUrl: string; model: string }): Promise<{ provider: "cursor" | "claude-code" | "codex" | "openrouter"; baseUrl: string; model: string; usage: unknown; local: unknown }>;
   clientPersistence: {
     read(key: string): Promise<string | null>;
     write(key: string, value: string): Promise<void>;

@@ -19,6 +19,12 @@ test("packaged verification authority is the selected app bundle", () => {
   assert.throws(() => resolvePackagedAppArtifacts(path.join(repoRoot, ".build", "app.asar")), /\.app bundle/);
 });
 
+test("standalone verification accepts only provenance-bound Router renderer patches", async () => {
+  const source = await readFile(path.join(repoRoot, "scripts", "verify.mjs"), "utf8");
+  assert.match(source, /verifyChecksumPinnedRendererPackage/);
+  assert.match(source, /sourceRendererRoot: path\.join\(sourceAppDir, "dist", "renderer"\)/);
+});
+
 test("publication ignore rules retain reconstructed frontend source", async () => {
   const ignoreRules = await readFile(path.join(repoRoot, ".gitignore"), "utf8");
   assert.match(ignoreRules, /^\/recovered\/$/m);
@@ -50,13 +56,18 @@ test("Router settings use the trusted backend and display recorded inference usa
   const mcpBridge = await readFile(path.join(repoRoot, "source", "node-agent-coordinator", "routed-mcp-bridge.ts"), "utf8");
   const localDocker = await readFile(path.join(repoRoot, "source", "electron-main", "box", "local-docker-host-connector.ts"), "utf8");
   assert.match(rendererPatch, /desktop\.agent\.getInferenceRouter\(\)/);
-  assert.match(rendererPatch, /desktop\.agent\.setInferenceRouter\(n\)/);
+  assert.match(rendererPatch, /desktop\.agent\.setInferenceRouter\(i\)/);
   assert.match(rendererPatch, /desktop\.agent\.getBoxRuntime\(\)/);
   assert.match(rendererPatch, /desktop\.agent\.setBoxRuntime\(r\)/);
   assert.match(rendererPatch, /role:"switch"/);
   assert.match(rendererPatch, /Use local Docker VM/);
-  assert.match(rendererPatch, /onValueChange:l=>\{if\(l!==null\)void e\(l\)\}/);
+  assert.match(rendererPatch, /onValueChange:l=>\{if\(l!==null\)void e\(\{provider:l,baseUrl:s\.baseUrl,model:s\.model\}\)\}/);
   assert.match(rendererPatch, /desktop\.secrets\.upsert/);
+  assert.match(rendererPatch, /desktop\.secrets\.remove/);
+  assert.match(rendererPatch, /aria-label":"Base URL"/);
+  assert.match(rendererPatch, /aria-label":"API Key"/);
+  assert.match(rendererPatch, /aria-label":"Model"/);
+  assert.match(rendererPatch, /Configured — enter a new key to replace/);
   assert.doesNotMatch(rendererPatch, /settings\.router-provider\.v1/);
   assert.match(rendererPatch, /Usage for /);
   assert.match(rendererPatch, /Requests/);
@@ -65,17 +76,21 @@ test("Router settings use the trusted backend and display recorded inference usa
   assert.match(rendererPatch, /Tracked activity/);
   assert.match(rendererPatch, /RRouterProviders\.filter/);
   assert.match(preload, /getInferenceRouter: \(\) => edge\("getInferenceRouter"\)/);
+  assert.match(preload, /setInferenceRouter: \(config: \{ readonly provider: string; readonly baseUrl: string; readonly model: string \}\) => edge\("setInferenceRouter", config\)/);
   assert.match(preload, /getBoxRuntime: \(\) => edge\("getBoxRuntime"\)/);
   assert.match(preload, /setBoxRuntime: \(mode: string\) => edge\("setBoxRuntime", \{ mode \}\)/);
-  assert.match(mainEdge, /syncHostSettingsToBox\(\{ inferenceProvider: provider \}\)/);
+  assert.match(mainEdge, /syncHostSettingsToBox\(\{ inferenceProvider: provider, inferenceBaseUrl: baseUrl, inferenceModel: model \}\)/);
   assert.match(mainEdge, /invoke\(deps\.settingsStore, "setInferenceProvider", provider\)/);
-  assert.match(mainEdge, /return \{ provider, usage:/);
+  assert.match(mainEdge, /invoke\(deps\.settingsStore, "setInferenceBaseUrl", baseUrl\)/);
+  assert.match(mainEdge, /invoke\(deps\.settingsStore, "setInferenceModel", model\)/);
+  assert.match(mainEdge, /return \{ provider, baseUrl:.*model:/);
   assert.match(mainEdge, /invoke\(deps\.boxRecovery, "restartCoordinator"\)/);
   assert.match(mainEdge, /mode === "local-docker"\) await startLocalDockerBox\(settingsPath\); else await stopLocalDockerBox\(\)/);
   assert.match(mainEdge, /setBoxRuntime", mode === "local-docker" \? "remote" : "local-docker"/);
   assert.match(localDocker, /public\.ecr\.aws\/k0i0n2g5\/cursorenvironments\/universal:sand-box-latest/);
   assert.match(localDocker, /"127\.0\.0\.1:1340:1340"/);
   assert.match(localDocker, /SAND_BOX_AUTO_UPDATE=0/);
+  assert.match(localDocker, /Promise\.resolve\(remote\.issueInferenceCredential\(\)\)\.catch\(\(\) => undefined\)/);
   assert.match(localDocker, /dst=\/home\/box\/sand-host\/host-main\.cjs,readonly/);
   assert.match(localDocker, /\.getBoxRuntime\(\) === "local-docker" \? await localConnect\(\) : await remote\.connect\(\)/);
   assert.match(inference, /recordInferenceUsage\(provider/);
@@ -95,7 +110,9 @@ test("Router settings use the trusted backend and display recorded inference usa
   assert.match(providers, /recordRoutedUsage\(provider, usage\)/);
   assert.match(providers, /queryClaude/);
   assert.match(providers, /tools: mcpServerUrl == null \? \[\] : \["mcp__grok_bot_plugins__\*"\]/);
-  assert.match(providers, /https:\/\/openrouter\.ai\/api\/v1/);
+  assert.match(providers, /baseURL: openRouterBaseUrl\(\)/);
+  assert.match(providers, /getInferenceBaseUrl\(\)/);
+  assert.match(providers, /getInferenceModel\(\)/);
   assert.match(providers, /OpenRouter needs OPENROUTER_API_KEY/);
   assert.match(cursorSession, /routedProvider !== "cursor"/);
   assert.match(cursorSession, /createProviderPromptSession\(routedProvider\)/);

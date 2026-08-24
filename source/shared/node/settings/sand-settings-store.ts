@@ -9,7 +9,7 @@ import { DEFAULT_SAND_AUTO_REVIEW_INSTRUCTIONS, normalizeSandAutoReviewInstructi
 import { SidebarSections, type SidebarSection } from "../../sidebar-sections.js";
 import { coerceToEnabledTrack, isSandUpdateTrack, type SandUpdateTrack } from "../../update-track.js";
 import { isSandAgentModelSelection, type SandAgentModelSelection } from "../../agents/sand-agent-model.js";
-import { emptySandInferenceRouterUsage, isSandInferenceProvider, type SandInferenceProvider, type SandInferenceRouterUsage } from "../../inference-router.js";
+import { DEFAULT_SAND_INFERENCE_BASE_URL, DEFAULT_SAND_INFERENCE_MODEL, emptySandInferenceRouterUsage, isSandInferenceProvider, normalizeSandInferenceBaseUrl, normalizeSandInferenceModel, type SandInferenceProvider, type SandInferenceRouterUsage } from "../../inference-router.js";
 import { DEFAULT_SAND_BOX_RUNTIME, isSandBoxRuntime, type SandBoxRuntime } from "../../box-runtime.js";
 
 export const SETTINGS_VERSION = 1;
@@ -26,7 +26,7 @@ export interface SandStoredSettings {
   agentDefaultModel?: SandAgentModelSelection; computerUseModel?: SandAgentModelSelection; notifications?: Record<string, unknown>;
   userTimeZone?: string; userTimeZoneOverride?: string; autoReviewInstructions?: SandAutoReviewInstructions;
   localToolPermission?: SandLocalToolPermission; localToolPermissionCeiling?: SandLocalToolPermission;
-  inferenceProvider?: SandInferenceProvider; inferenceRouterUsage?: SandInferenceRouterUsage;
+  inferenceProvider?: SandInferenceProvider; inferenceBaseUrl?: string; inferenceModel?: string; inferenceRouterUsage?: SandInferenceRouterUsage;
   boxRuntime?: SandBoxRuntime;
   mcpCustomInstructionsAccountScope?: string; pinnedAgentIds?: string[]; sidebarSections?: SidebarSection[];
 }
@@ -70,6 +70,8 @@ function parseSettings(value: unknown): SandStoredSettings | null {
   if (isSandLocalToolPermission(raw.localToolPermission)) result.localToolPermission = raw.localToolPermission;
   if (isSandLocalToolPermission(raw.localToolPermissionCeiling)) result.localToolPermissionCeiling = raw.localToolPermissionCeiling;
   if (isSandInferenceProvider(raw.inferenceProvider)) result.inferenceProvider = raw.inferenceProvider;
+  if (typeof raw.inferenceBaseUrl === "string") { const baseUrl = normalizeSandInferenceBaseUrl(raw.inferenceBaseUrl); if (baseUrl != null) result.inferenceBaseUrl = baseUrl; }
+  if (typeof raw.inferenceModel === "string") { const model = normalizeSandInferenceModel(raw.inferenceModel); if (model != null) result.inferenceModel = model; }
   if (isSandBoxRuntime(raw.boxRuntime)) result.boxRuntime = raw.boxRuntime;
   if (typeof raw.inferenceRouterUsage === "object" && raw.inferenceRouterUsage != null && !Array.isArray(raw.inferenceRouterUsage)) {
     const usage = emptySandInferenceRouterUsage();
@@ -157,6 +159,10 @@ export class SandSettingsStore {
   setLocalToolPermission(value: SandLocalToolPermission): void { this.update((s) => ({ ...s, localToolPermission: value })); }
   getInferenceProvider(): SandInferenceProvider { return this.load().inferenceProvider ?? "cursor"; }
   setInferenceProvider(value: SandInferenceProvider): void { this.update((s) => ({ ...s, inferenceProvider: value })); }
+  getInferenceBaseUrl(): string { return this.load().inferenceBaseUrl ?? DEFAULT_SAND_INFERENCE_BASE_URL; }
+  setInferenceBaseUrl(value: string): void { const normalized = normalizeSandInferenceBaseUrl(value); if (normalized == null) throw new Error("Inference Base URL must be a valid HTTP(S) URL without credentials, query, or fragment."); this.update((s) => normalized === DEFAULT_SAND_INFERENCE_BASE_URL ? (({ inferenceBaseUrl: _old, ...rest }) => rest)(s) : { ...s, inferenceBaseUrl: normalized }); }
+  getInferenceModel(): string { return this.load().inferenceModel ?? DEFAULT_SAND_INFERENCE_MODEL; }
+  setInferenceModel(value: string): void { const normalized = normalizeSandInferenceModel(value); if (normalized == null) throw new Error("Inference model must be 1-256 printable characters."); this.update((s) => normalized === DEFAULT_SAND_INFERENCE_MODEL ? (({ inferenceModel: _old, ...rest }) => rest)(s) : { ...s, inferenceModel: normalized }); }
   getInferenceRouterUsage(): SandInferenceRouterUsage { return this.load().inferenceRouterUsage ?? emptySandInferenceRouterUsage(); }
   recordInferenceUsage(provider: SandInferenceProvider, usage: { inputTokens?: number; outputTokens?: number; cacheReadTokens?: number; cacheWriteTokens?: number }): void {
     const safe = (value: number | undefined): number => Number.isFinite(value) && value! >= 0 ? Math.round(value!) : 0;

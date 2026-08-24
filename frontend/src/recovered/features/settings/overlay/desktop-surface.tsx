@@ -30,7 +30,7 @@ import {
 } from "./desktop";
 import { GeneralSettingsPanel, RouterSettingsPanel, UpdatesSettingsPanel, UsageSettingsPanel } from "./panels";
 import { SettingsModalShell, type SettingsSectionId } from "./view";
-import { DEFAULT_ROUTER_PROVIDER, loadRouterProvider, saveRouterProvider, type RouterProviderId } from "./router";
+import { DEFAULT_ROUTER_BASE_URL, DEFAULT_ROUTER_MODEL, DEFAULT_ROUTER_PROVIDER, type RouterProviderId } from "./router";
 import type { AutoReviewSettings } from "./auto-review";
 import type { SettingsComputerMount } from "./computer";
 import { SettingsNoticeView, settingsNoticeFromEvent, type SettingsNotice } from "./notice";
@@ -58,6 +58,9 @@ export function SettingsDesktopSurface({ bridge, coordinatorClient = null, initi
   const [surfaceNotice, setSurfaceNotice] = useState<SettingsNotice | null>(null);
   const [cancelTrialDialogOpen, setCancelTrialDialogOpen] = useState(false);
   const [routerProvider, setRouterProvider] = useState<RouterProviderId>(DEFAULT_ROUTER_PROVIDER);
+  const [routerBaseUrl, setRouterBaseUrl] = useState(DEFAULT_ROUTER_BASE_URL);
+  const [routerModel, setRouterModel] = useState(DEFAULT_ROUTER_MODEL);
+  const [routerApiKeyConfigured, setRouterApiKeyConfigured] = useState(false);
   const [routerPending, setRouterPending] = useState(false);
   const handleCancelTrialDialogOpen = useCallback((open: boolean) => setCancelTrialDialogOpen(open), []);
   const handleNotice = useCallback((event: SettingsNoticeEvent) => {
@@ -136,10 +139,10 @@ export function SettingsDesktopSurface({ bridge, coordinatorClient = null, initi
   useEffect(() => {
     if (!isOpen) return;
     let active = true;
-    void loadRouterProvider(bridge.agent.clientPersistence).then((provider) => {
-      if (active) setRouterProvider(provider);
+    void Promise.all([bridge.agent.getInferenceRouter(), bridge.secrets.list()]).then(([router, secrets]) => {
+      if (active) { setRouterProvider(router.provider); setRouterBaseUrl(router.baseUrl); setRouterModel(router.model); setRouterApiKeyConfigured(secrets.keys.includes("OPENROUTER_API_KEY")); }
     }).catch(() => {
-      if (active) setRouterProvider(DEFAULT_ROUTER_PROVIDER);
+      if (active) { setRouterProvider(DEFAULT_ROUTER_PROVIDER); setRouterBaseUrl(DEFAULT_ROUTER_BASE_URL); }
     });
     return () => { active = false; };
   }, [bridge, isOpen]);
@@ -251,13 +254,17 @@ export function SettingsDesktopSurface({ bridge, coordinatorClient = null, initi
         );
         if (section === "router") return (
           <RouterSettingsPanel
+            apiKeyConfigured={routerApiKeyConfigured}
+            baseUrl={routerBaseUrl}
+            model={routerModel}
             onChange={async (provider) => {
               if (routerPending || provider === routerProvider) return;
               const previous = routerProvider;
               setRouterProvider(provider);
               setRouterPending(true);
               try {
-                await saveRouterProvider(bridge.agent.clientPersistence, provider);
+                const saved = await bridge.agent.setInferenceRouter({ provider, baseUrl: routerBaseUrl, model: routerModel });
+                setRouterBaseUrl(saved.baseUrl); setRouterModel(saved.model);
               } catch (reason) {
                 setRouterProvider(previous);
                 const message = reason instanceof Error ? reason.message : String(reason);
@@ -265,6 +272,12 @@ export function SettingsDesktopSurface({ bridge, coordinatorClient = null, initi
               } finally {
                 setRouterPending(false);
               }
+            }}
+            onRemoveApiKey={async () => { await bridge.secrets.remove(["OPENROUTER_API_KEY"]); setRouterApiKeyConfigured(false); }}
+            onSaveApiConfig={async ({ baseUrl, model, apiKey }) => {
+              const saved = await bridge.agent.setInferenceRouter({ provider: routerProvider, baseUrl, model });
+              if (apiKey != null) await bridge.secrets.upsert({ OPENROUTER_API_KEY: apiKey });
+              setRouterBaseUrl(saved.baseUrl); setRouterModel(saved.model); if (apiKey != null) setRouterApiKeyConfigured(true);
             }}
             pending={routerPending}
             provider={routerProvider}
