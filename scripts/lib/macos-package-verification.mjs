@@ -102,7 +102,10 @@ export async function verifyChecksumPinnedRendererPackage({
     const chunks = new Map();
     for (const row of parsed.chunks) {
       const relative = typeof row?.path === "string" && row.path.startsWith("dist/renderer/") ? row.path.slice("dist/renderer/".length) : null;
-      if (relative == null || !expectedFiles.has(relative) || chunks.has(relative) || !["registry", "panel"].includes(row.role)
+      const roles = typeof row?.role === "string" ? row.role.split("+") : [];
+      if (relative == null || !expectedFiles.has(relative) || chunks.has(relative)
+        || roles.length === 0 || roles.some(role => !["registry", "panel", "deletion"].includes(role))
+        || new Set(roles).size !== roles.length
         || !Number.isInteger(row.original?.bytes) || !/^[0-9a-f]{64}$/.test(row.original?.sha256)
         || !Number.isInteger(row.patched?.bytes) || !/^[0-9a-f]{64}$/.test(row.patched?.sha256)) {
         throw new Error("Renderer extension chunk provenance is invalid");

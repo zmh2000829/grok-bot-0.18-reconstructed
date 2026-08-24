@@ -74,6 +74,22 @@ export function createHostGatewayApi(
   const sharing = deps.extensions.api("cross-user-sharing");
   const now = deps.now ?? Date.now;
   const createAgentMintsByNonce = new Map<string, Promise<any>>();
+  const finishDeletedAgentCleanup = (agentId: string): void => {
+    try {
+      method(deps.extensions.api("session"), "forgetHandoff")(agentId);
+    } catch {}
+    void Promise.resolve().then(() => method(automations, "deleteAgentSchedules")(agentId)).catch(() => undefined);
+    void Promise.resolve().then(() => deps.releaseAgentBox(agentId)).catch(() => undefined);
+    try {
+      deps.hostEvents.emit({
+        kind: "notification-agent-forgotten",
+        agentId
+      });
+    } catch {}
+    try {
+      deps.forgetLocalToolPermission(agentId);
+    } catch {}
+  };
 
   const markActive = (reason: "user_action" | "app_open") => {
     method(telemetry.analytics, "markActive")(reason);
@@ -306,16 +322,7 @@ export function createHostGatewayApi(
     deleteAgent: async (args: any) => {
       await method(sharing, "noteAgentDeleted")(args.id);
       const result = await method(manager, "deleteAgent")(args.id);
-      method(deps.extensions.api("session"), "forgetHandoff")(args.id);
-      await method(automations, "deleteAgentSchedules")(args.id).catch(
-        () => undefined
-      );
-      await deps.releaseAgentBox(args.id);
-      deps.hostEvents.emit({
-        kind: "notification-agent-forgotten",
-        agentId: args.id
-      });
-      deps.forgetLocalToolPermission(args.id);
+      finishDeletedAgentCleanup(args.id);
       return result;
     },
     deleteAgents: async (args: any) => {
@@ -323,18 +330,7 @@ export function createHostGatewayApi(
         await method(sharing, "noteAgentDeleted")(id);
       }
       const result = await method(manager, "deleteAgents")(args.ids);
-      for (const id of args.ids) {
-        method(deps.extensions.api("session"), "forgetHandoff")(id);
-        await method(automations, "deleteAgentSchedules")(id).catch(
-          () => undefined
-        );
-        await deps.releaseAgentBox(id);
-        deps.hostEvents.emit({
-          kind: "notification-agent-forgotten",
-          agentId: id
-        });
-        deps.forgetLocalToolPermission(id);
-      }
+      for (const id of args.ids) finishDeletedAgentCleanup(id);
       return result;
     },
     duplicateAgent: (args: any) => method(manager, "cloneAgent")(args.id),

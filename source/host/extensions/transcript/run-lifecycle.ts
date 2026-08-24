@@ -25,6 +25,7 @@ export function envPositiveInt(name: string, fallback: number): number {
 }
 export const RUN_WATCHDOG_DEFAULT_MS = 120_000;
 export const RUN_WATCHDOG_GRACE_DEFAULT_MS = 30_000;
+export const RUN_DELETE_DRAIN_DEFAULT_MS = 5_000;
 
 export class RunLifecycle {
   readonly inFlightRunCounts = new Map<any, number>();
@@ -176,6 +177,33 @@ export class RunLifecycle {
   async drainExclusiveRuns(agentId: string): Promise<void> {
     if (this.runScheduler != null) await this.runScheduler.drain(agentId);
     else await this.runChains.get(agentId);
+  }
+
+  async drainRunsForDeletion(
+    agentId: string,
+    additionalDrains: readonly Promise<unknown>[] = [],
+  ): Promise<boolean> {
+    const deadlineMs = envPositiveInt(
+      "SAND_RUN_DELETE_DRAIN_MS",
+      RUN_DELETE_DRAIN_DEFAULT_MS,
+    );
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const timedOut = await Promise.race([
+      Promise.allSettled([
+        this.drainExclusiveRuns(agentId),
+        ...additionalDrains,
+      ]).then(() => false),
+      new Promise<true>((resolve) => {
+        timer = setTimeout(() => resolve(true), deadlineMs);
+        timer.unref?.();
+      }),
+    ]).finally(() => {
+      if (timer != null) clearTimeout(timer);
+    });
+    if (!timedOut) return false;
+    this.runScheduler?.detachAgent(agentId);
+    this.runChains.delete(agentId);
+    return true;
   }
 
   getRunQueueDiagnostics(): readonly unknown[] {

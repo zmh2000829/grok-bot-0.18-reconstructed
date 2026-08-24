@@ -176,6 +176,26 @@ export class SandRunScheduler {
     return this.queues.get(agentId)?.active?.item.lane;
   }
 
+  detachAgent(agentId: string): boolean {
+    const queue = this.queues.get(agentId);
+    if (queue == null) return false;
+    this.queues.delete(agentId);
+    this.disarmWatchdog(queue);
+    for (const item of [
+      ...queue.pendingUser,
+      ...queue.pendingAgent,
+      ...queue.pendingBackground,
+    ]) item.resolve();
+    queue.pendingUser.length = 0;
+    queue.pendingAgent.length = 0;
+    queue.pendingBackground.length = 0;
+    const active = queue.active;
+    queue.active = null;
+    active?.item.resolve();
+    active?.markSettled();
+    return true;
+  }
+
   dispose(): void {
     this.disposed = true;
     for (const queue of this.queues.values()) this.disarmWatchdog(queue);

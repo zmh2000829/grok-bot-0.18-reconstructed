@@ -75,6 +75,8 @@ test("Router settings use the trusted backend and display recorded inference usa
   assert.match(rendererPatch, /Last used/);
   assert.match(rendererPatch, /Tracked activity/);
   assert.match(rendererPatch, /RRouterProviders\.filter/);
+  assert.match(rendererPatch, /Agent deletion timed out\./);
+  assert.match(rendererPatch, /agent-deletion-timeout/);
   assert.match(preload, /getInferenceRouter: \(\) => edge\("getInferenceRouter"\)/);
   assert.match(preload, /setInferenceRouter: \(config: \{ readonly provider: string; readonly baseUrl: string; readonly model: string \}\) => edge\("setInferenceRouter", config\)/);
   assert.match(preload, /getBoxRuntime: \(\) => edge\("getBoxRuntime"\)/);
@@ -114,6 +116,7 @@ test("Router settings use the trusted backend and display recorded inference usa
   assert.match(providers, /getInferenceBaseUrl\(\)/);
   assert.match(providers, /getInferenceModel\(\)/);
   assert.match(providers, /OpenRouter needs OPENROUTER_API_KEY/);
+  assert.match(providers, /openRouterCredential\(apiKey\)/);
   assert.match(cursorSession, /routedProvider !== "cursor"/);
   assert.match(cursorSession, /createProviderPromptSession\(routedProvider\)/);
   assert.match(cursorBackend, /routedProvider !== "cursor"/);
@@ -124,6 +127,9 @@ test("Router settings use the trusted backend and display recorded inference usa
   assert.match(coordinator, /method !== "sendPrompt" \|\| provider === "cursor"/);
   assert.match(coordinator, /executeTool: async \(definition, toolArgs, toolCallId\)/);
   assert.match(coordinatorMain, /command\(commands, "listRoutedMcpTools", args\)/);
+  assert.match(coordinatorMain, /method === "setBoxSecrets"/);
+  assert.match(coordinatorMain, /inferenceRouter\.setSecrets/);
+  assert.match(coordinator, /runtimeSecrets\.OPENROUTER_API_KEY/);
   assert.match(coordinator, /inference-router-transcript\.json/);
   assert.match(mcpBridge, /openWorldHint: !readOnly/);
   assert.match(coordinator, /schemaVersion: 2/);

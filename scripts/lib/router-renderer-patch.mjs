@@ -9,6 +9,8 @@ const GENERAL_AFTER = 'Q=x==="general"?a.jsx(Te,{children:a.jsx(Sa,{auth:t})}):x
 const USAGE_BEFORE = 'Z=x==="usage"?a.jsx(Te,{children:a.jsx(Na,{})}):null';
 const USAGE_AFTER = 'Z=x==="usage"?a.jsx(Te,{children:a.jsx(RRouterUsage,{})}):null';
 const COMPONENT_ANCHOR = 'function Sa(s){';
+const DELETE_BEFORE = 'function I3n({agents:n,deleteAgents:e}){const t=n.length===1,s=n[0],r=n.length>0&&n.every(i=>i.isGroup);return{title:t&&s!=null?`Delete “${s.name}”`:`Delete ${n.length} ${r?"groups":"agents"}`,description:C3n({isSingle:t,isAllGroups:r}),confirmLabel:"Delete",pendingLabel:"Deleting...",cancelLabel:"Cancel",destructive:!0,perform:async()=>{try{return await e(n.map(i=>i.id)),null}catch{return"Deleting failed. Check your connection and try again."}}}}';
+const DELETE_AFTER = 'function I3n({agents:n,deleteAgents:e}){const t=n.length===1,s=n[0],r=n.length>0&&n.every(i=>i.isGroup);return{title:t&&s!=null?`Delete “${s.name}”`:`Delete ${n.length} ${r?"groups":"agents"}`,description:C3n({isSingle:t,isAllGroups:r}),confirmLabel:"Delete",pendingLabel:"Deleting...",cancelLabel:"Cancel",destructive:!0,perform:async()=>{try{return await Promise.race([e(n.map(i=>i.id)),new Promise((i,o)=>setTimeout(()=>o(new Error("Agent deletion timed out.")),15e3))]),null}catch(i){return i instanceof Error&&i.message==="Agent deletion timed out."?"Deleting timed out. The agent may still finish deleting; close this dialog and refresh.":"Deleting failed. Check your connection and try again."}}}}';
 const COMPONENT_SOURCE = String.raw`
 const RRouterProviders=[
   {value:"cursor",label:"Cursor",description:"Use your signed-in Cursor account.",kind:"account"},
@@ -55,29 +57,43 @@ export function patchOriginalSettingsPanel(source) {
   return patched;
 }
 
+export function patchOriginalAgentDeletion(source) {
+  return replaceExactlyOnce(source, DELETE_BEFORE, DELETE_AFTER, "agent deletion timeout");
+}
+
 export async function applyOriginalRendererRouterPatch({ stageRoot }) {
   const assetsRoot = path.join(stageRoot, "dist", "renderer", "assets");
   const registryCandidates = [];
   const panelCandidates = [];
+  const deletionCandidates = [];
   for (const name of await readdir(assetsRoot)) {
     if (!name.endsWith(".js")) continue;
     const target = path.join(assetsRoot, name);
     const source = await readFile(target, "utf8");
     if (source.includes(REGISTRY_BEFORE)) registryCandidates.push({ name, target, source });
     if (source.includes(COMPONENT_ANCHOR) && source.includes(GENERAL_BEFORE) && source.includes(USAGE_BEFORE)) panelCandidates.push({ name, target, source });
+    if (source.includes(DELETE_BEFORE)) deletionCandidates.push({ name, target, source });
   }
-  if (registryCandidates.length !== 1 || panelCandidates.length !== 1) {
-    throw new Error(`Expected one original Settings registry and panel chunk, found ${registryCandidates.length}/${panelCandidates.length}.`);
+  if (registryCandidates.length !== 1 || panelCandidates.length !== 1 || deletionCandidates.length !== 1) {
+    throw new Error(`Expected one original Settings registry, panel, and deletion chunk, found ${registryCandidates.length}/${panelCandidates.length}/${deletionCandidates.length}.`);
   }
-  const changes = [];
+  const transformsByTarget = new Map();
   for (const [role, candidate, transform] of [
     ["registry", registryCandidates[0], patchOriginalSettingsRegistry],
     ["panel", panelCandidates[0], patchOriginalSettingsPanel],
+    ["deletion", deletionCandidates[0], patchOriginalAgentDeletion],
   ]) {
-    const patched = transform(candidate.source);
+    const existing = transformsByTarget.get(candidate.target) ?? { candidate, transforms: [] };
+    existing.transforms.push({ role, transform });
+    transformsByTarget.set(candidate.target, existing);
+  }
+  const changes = [];
+  for (const { candidate, transforms } of transformsByTarget.values()) {
+    let patched = candidate.source;
+    for (const { transform } of transforms) patched = transform(patched);
     await writeFile(candidate.target, patched);
     changes.push({
-      role,
+      role: transforms.map(({ role }) => role).join("+"),
       path: `dist/renderer/assets/${candidate.name}`,
       original: { bytes: Buffer.byteLength(candidate.source), sha256: sha256(candidate.source) },
       patched: { bytes: Buffer.byteLength(patched), sha256: sha256(patched) },
@@ -87,8 +103,8 @@ export async function applyOriginalRendererRouterPatch({ stageRoot }) {
     schemaVersion: 1,
     mode: "original-renderer-settings-extension",
     chunks: changes,
-    features: ["settings-router-provider", "settings-router-api-config", "settings-local-docker-vm", "usage-current-provider"],
-    transformations: ["settings-registry", "router-panel", "usage-panel"],
+    features: ["settings-router-provider", "settings-router-api-config", "settings-local-docker-vm", "usage-current-provider", "agent-deletion-timeout"],
+    transformations: ["settings-registry", "router-panel", "usage-panel", "agent-deletion-timeout"],
   };
   const provenancePath = path.join(stageRoot, "dist", "renderer-router-extension.json");
   await writeFile(provenancePath, `${JSON.stringify(record, null, 2)}\n`);

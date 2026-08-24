@@ -491,9 +491,13 @@ export class AgentLifecycle {
       runner?.cancelBackgroundShellRewatches();
       groupRunner?.cancelBackgroundShellRewatches();
     }
-    await this.tm.runLifecycle.drainExclusiveRuns(agentId);
-    await runner?.drainBackgroundSubagents();
-    await groupRunner?.drainBackgroundSubagents();
+    await this.tm.runLifecycle.drainRunsForDeletion(
+      agentId,
+      [
+        runner?.drainBackgroundSubagents(),
+        groupRunner?.drainBackgroundSubagents(),
+      ].filter((drain): drain is Promise<void> => drain != null),
+    );
   }
 
   async updateAgent(agentId: string, profile: any): Promise<unknown> {

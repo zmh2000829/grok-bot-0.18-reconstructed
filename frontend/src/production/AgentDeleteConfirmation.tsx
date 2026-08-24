@@ -16,6 +16,29 @@ export interface AgentDeleteConfirmationProps {
   onConfirm(agentId: string): Promise<void>;
 }
 
+export const AGENT_DELETE_TIMEOUT_MS = 15_000;
+export class AgentDeleteTimeoutError extends Error {}
+
+export async function runAgentDeleteWithTimeout(
+  work: Promise<void>,
+  timeoutMs = AGENT_DELETE_TIMEOUT_MS,
+): Promise<void> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    await Promise.race([
+      work,
+      new Promise<never>((_resolve, reject) => {
+        timer = setTimeout(
+          () => reject(new AgentDeleteTimeoutError("Agent deletion timed out.")),
+          timeoutMs,
+        );
+      }),
+    ]);
+  } finally {
+    if (timer != null) clearTimeout(timer);
+  }
+}
+
 function deleteDescription(agent: AgentDeleteTarget): string {
   if (agent.isGroup === true) return "This permanently deletes the group and its chat history. The Bots in it are not deleted and remain available individually. This can't be undone.";
   return "This permanently deletes the agent and its chat history. This can't be undone.";
@@ -82,10 +105,12 @@ export function AgentDeleteConfirmation({ agent, onClose, onConfirm }: AgentDele
     setPending(true);
     setFailure(null);
     try {
-      await onConfirm(agent.id);
+      await runAgentDeleteWithTimeout(onConfirm(agent.id));
       onClose();
-    } catch {
-      setFailure("Deleting failed. Check your connection and try again.");
+    } catch (error) {
+      setFailure(error instanceof AgentDeleteTimeoutError
+        ? "Deleting timed out. The agent may still finish deleting; close this dialog and refresh."
+        : "Deleting failed. Check your connection and try again.");
     } finally {
       setPending(false);
     }
